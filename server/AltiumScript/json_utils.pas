@@ -109,15 +109,26 @@ end;
 function WriteJSONToFile(JSON: TStringList; FileName: String = ''): String;
 var
     TempFile: String;
+    LastChar: String;
 begin
-    // Use provided filename or generate temp filename
-    if Not(AnsiEndsStr('.json', LowerCase(FileName))) then
+    // If FileName is a .json file, write there. Otherwise treat FileName as
+    // an output directory. Older code used an undefined variable named Path here,
+    // which breaks Altium 21 script compilation.
+    if AnsiEndsStr('.json', LowerCase(FileName)) then
     begin
-        TempFile := Path + 'temp_json_output.json';
+        TempFile := FileName;
     end
     else
     begin
         TempFile := FileName;
+        if TempFile = '' then
+            TempFile := 'C:\Users\Public\altium_mcp\';
+
+        LastChar := Copy(TempFile, Length(TempFile), 1);
+        if (LastChar <> '\') and (LastChar <> '/') then
+            TempFile := TempFile + '\';
+
+        TempFile := TempFile + 'temp_json_output.json';
     end;
     
     try

@@ -19,6 +19,7 @@ import io
 import base64
 import glob
 import re
+import configparser
 
 # Configure logging
 logging.basicConfig(
@@ -360,14 +361,26 @@ class AltiumBridge:
             # outside the MSIX sandbox) can find the script files
             script_path = self._resolve_msix_path(self.config.script_path)
 
-            # Command format: "X2.EXE" -RScriptingSystem:RunScript(ProjectName="path\file.PrjScr"|ProcName="ModuleName>Run")
-            command = f'"{self.config.altium_exe_path}" -RScriptingSystem:RunScript(ProjectName="{script_path}"^|ProcName="Altium_API>Run")'
-            
+            # Command format: X2.EXE -RScriptingSystem:RunScript(ProjectName="path\file.PrjScr"|ProcName="ModuleName>Run")
+            # Use shell=False with an argv list. The original shell=True command escaped
+            # the pipe for cmd.exe with ^|, but cmd.exe still treats the parentheses in
+            # -RScriptingSystem:RunScript(...) specially and can fail with
+            # "The syntax of the command is incorrect." Launching X2.EXE directly avoids
+            # cmd.exe parsing entirely, so the pipe and > in ProcName are passed literally
+            # The current configured script path has no spaces, so omit nested
+            # ProjectName/ProcName quotes. This avoids Altium 21 ignoring the
+            # command-line script request after CreateProcess receives literal
+            # quote characters inside the -R argument. Altium 21 docs show
+            # ProcName as the script unit filename plus procedure name
+            # (e.g. HelloWorld.pas>HelloWorld).
+            script_arg = f'-RScriptingSystem:RunScript(ProjectName={script_path}|ProcName=Altium_API.pas>Run)'
+            command = [self.config.altium_exe_path, script_arg]
+
             logger.info(f"Running command: {command}")
-            
+
             # Start the process
-            process = subprocess.Popen(command, shell=True)
-            
+            process = subprocess.Popen(command, shell=False)
+
             # Don't wait for completion - Altium will run the script and generate the response
             logger.info(f"Launched Altium with script, process ID: {process.pid}")
             return True
@@ -378,6 +391,201 @@ class AltiumBridge:
 
 # Create a global bridge instance
 altium_bridge = AltiumBridge()
+
+
+def _normalize_project_dir(project_path: str = "") -> Path:
+    """Resolve a project file/directory to an Altium project directory.
+
+    Raises FileNotFoundError if project_path is empty — callers must provide it.
+    """
+    if not project_path:
+        raise FileNotFoundError(
+            "project_path is required; no default directory is configured"
+        )
+    path = Path(project_path)
+    if path.suffix.lower() == ".prjpcb":
+        return path.parent
+    return path
+
+
+def _find_project_file(project_dir: Path) -> Optional[Path]:
+    prj_files = sorted(project_dir.glob("*.PrjPcb"))
+    return prj_files[0] if prj_files else None
+
+
+def _discover_variants(project_dir: Path) -> list[str]:
+    variants = set()
+    settings_dir = project_dir / "Settings"
+    for outjob in settings_dir.glob("*Variant-*.OutJob"):
+        match = re.search(r"Variant-([A-Za-z0-9_-]+)\.OutJob$", outjob.name, re.IGNORECASE)
+        if match:
+            variants.add(match.group(1))
+    # Do not regex-scan the binary .PrjPcbVariants file for arbitrary two-digit
+    # strings: that produced many false positives in Altium 21 projects. The
+    # project's variant OutJob naming is the reliable source for this workflow.
+    return sorted(variants)
+
+
+def _summarize_outjob(outjob_path: Path) -> Dict[str, Any]:
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser.optionxform = str
+    parser.read(outjob_path, encoding="latin-1")
+    group = parser["OutputGroup1"] if parser.has_section("OutputGroup1") else {}
+    mediums = []
+    i = 1
+    while group.get(f"OutputMedium{i}"):
+        mediums.append({"index": i, "name": group.get(f"OutputMedium{i}"), "type": group.get(f"OutputMedium{i}_Type")})
+        i += 1
+    outputs = []
+    i = 1
+    while group.get(f"OutputType{i}"):
+        outputs.append({
+            "index": i,
+            "type": group.get(f"OutputType{i}"),
+            "name": group.get(f"OutputName{i}"),
+            "category": group.get(f"OutputCategory{i}"),
+            "variant": group.get(f"OutputVariantName{i}", ""),
+            "enabled": group.get(f"OutputEnabled{i}", "0"),
+            "output_document_path": group.get(f"OutputDocumentPath{i}", ""),
+            "medium_slots": {m["name"]: group.get(f"OutputEnabled{i}_OutputMedium{m['index']}", "0") for m in mediums},
+        })
+        i += 1
+    hermes_section = dict(parser["HermesReview"]) if parser.has_section("HermesReview") else {}
+    return {
+        "path": str(outjob_path),
+        "name": group.get("Name", outjob_path.name),
+        "target_output_medium": group.get("TargetOutputMedium", ""),
+        "variant_name": group.get("VariantName", ""),
+        "mediums": mediums,
+        "outputs": outputs,
+        "hermes_review": hermes_section,
+    }
+
+
+def _create_hermes_review_outjobs(project_path: str = "", variants: Optional[list[str]] = None) -> Dict[str, Any]:
+    project_dir = _normalize_project_dir(project_path)
+    if not project_dir.exists():
+        raise FileNotFoundError(f"Project directory does not exist: {project_dir}")
+    settings_dir = project_dir / "Settings"
+    output_root = project_dir / "Project_Outputs" / "Hermes_Review"
+    pcb_docs = sorted((project_dir / "Layout").glob("*.PcbDoc"))
+    pcb_doc = pcb_docs[0] if pcb_docs else None
+    variants = variants or _discover_variants(project_dir)
+    created = []
+    for variant in variants:
+        src = settings_dir / f"ICS_Outputs_Variant-{variant}.OutJob"
+        if not src.exists():
+            src = settings_dir / f"Hermes_Review_Variant-{variant}.OutJob"
+        if not src.exists():
+            raise FileNotFoundError(f"No source OutJob found for variant {variant}: {src}")
+        dst = settings_dir / f"Hermes_Review_Variant-{variant}.OutJob"
+        text = src.read_text(encoding="latin-1")
+        text = re.sub(r"(?m)^Name=.*$", f"Name=Hermes_Review_Variant-{variant}.OutJob", text, count=1)
+        text = re.sub(r"(?m)^TargetOutputMedium=.*$", "TargetOutputMedium=Design-Checks-Documentation", text, count=1)
+        if pcb_doc:
+            pcb_path = str(pcb_doc).replace("/", "\\")
+            text = re.sub(r"DocumentPath=[^|\r\n]*?\.PcbDoc", lambda m: "DocumentPath=" + pcb_path, text)
+        text = re.sub(r"(?m)^OutputEnabled3=0$", "OutputEnabled3=1", text, count=1)
+        text = re.sub(r"(?m)^OutputEnabled3_OutputMedium5=0$", "OutputEnabled3_OutputMedium5=2", text, count=1)
+        text = re.sub(r"(?m)^OutputEnabled14=0$", "OutputEnabled14=1", text, count=1)
+        text = re.sub(r"(?m)^OutputEnabled15=0$", "OutputEnabled15=1", text, count=1)
+        rel_root = f"Project_Outputs\\Hermes_Review\\Variant-{variant}\\"
+        abs_root = str((output_root / f"Variant-{variant}")).replace("/", "\\") + "\\"
+        text = re.sub(r"(?m)^OutputBasePath\d+=.*$", lambda m: m.group(0).split("=")[0] + "=" + rel_root, text)
+        text = re.sub(r"(?m)^OutputFilePath\d+=.*$", lambda m: m.group(0).split("=")[0] + "=" + abs_root, text)
+        text = re.sub(r"(?m)^RelativeOutputPath\d+=.*$", lambda m: m.group(0).split("=")[0] + "=" + abs_root, text)
+        marker = (
+            f"\n[HermesReview]\nManagedBy=Hermes Agent\nSourceOutJob=ICS_Outputs_Variant-{variant}.OutJob\n"
+            f"Variant={variant}\nOutputRoot={rel_root}\nPurpose=AI schematic review, variant BOM export, ERC/DRC/report collection\n"
+        )
+        if "[HermesReview]" not in text:
+            text += marker
+        dst.write_text(text, encoding="latin-1")
+        (output_root / f"Variant-{variant}").mkdir(parents=True, exist_ok=True)
+        created.append(_summarize_outjob(dst))
+    project_file = _find_project_file(project_dir)
+    return {
+        "project_dir": str(project_dir),
+        "project_file": str(project_file) if project_file else None,
+        "variants": variants,
+        "review_output_root": str(output_root),
+        "outjobs": created,
+    }
+
+
+@mcp.tool()
+async def get_project_info(ctx: Context, project_path: str = "") -> str:
+    """Get filesystem-level project info, schematic/PCB documents, variants, and OutJobs."""
+    try:
+        project_dir = _normalize_project_dir(project_path)
+        result = {
+            "project_dir": str(project_dir),
+            "project_file": str(_find_project_file(project_dir)) if _find_project_file(project_dir) else None,
+            "variants": _discover_variants(project_dir),
+            "schematic_documents": [str(p) for p in sorted((project_dir / "Schematics").glob("*.SchDoc"))],
+            "pcb_documents": [str(p) for p in sorted((project_dir / "Layout").glob("*.PcbDoc"))],
+            "outjobs": [str(p) for p in sorted((project_dir / "Settings").glob("*.OutJob"))],
+            "hermes_review_outjobs": [str(p) for p in sorted((project_dir / "Settings").glob("Hermes_Review_Variant-*.OutJob"))],
+        }
+        return json.dumps(result, indent=2)
+    except Exception as exc:
+        logger.exception("Failed to get project info")
+        return json.dumps({"error": str(exc)})
+
+
+@mcp.tool()
+async def list_project_variants(ctx: Context, project_path: str = "") -> str:
+    """List project variants. If project_path is omitted, uses the configured local review project."""
+    try:
+        return json.dumps(_discover_variants(_normalize_project_dir(project_path)), indent=2)
+    except Exception as exc:
+        return json.dumps({"error": str(exc)})
+
+
+@mcp.tool()
+async def create_hermes_review_outjobs(ctx: Context, project_path: str = "", variants: list = None) -> str:
+    """Create Hermes_Review_Variant-XX.OutJob files by copying existing variant OutJobs."""
+    try:
+        result = _create_hermes_review_outjobs(project_path, variants or None)
+        return json.dumps(result, indent=2)
+    except Exception as exc:
+        logger.exception("Failed to create Hermes review OutJobs")
+        return json.dumps({"error": str(exc)})
+
+
+@mcp.tool()
+async def get_hermes_review_outjobs(ctx: Context, project_path: str = "") -> str:
+    """Summarize Hermes review OutJobs and their containers/outputs."""
+    try:
+        project_dir = _normalize_project_dir(project_path)
+        outjobs = [_summarize_outjob(p) for p in sorted((project_dir / "Settings").glob("Hermes_Review_Variant-*.OutJob"))]
+        return json.dumps(outjobs, indent=2)
+    except Exception as exc:
+        return json.dumps({"error": str(exc)})
+
+
+@mcp.tool()
+async def run_review_exports(ctx: Context, project_path: str = "", variants: list = None, container_names: list = None) -> str:
+    """Run Hermes review OutJob containers for all variants by default."""
+    try:
+        project_dir = _normalize_project_dir(project_path)
+        variants = variants or _discover_variants(project_dir)
+        container_names = container_names or ["Design-Checks-Documentation", "BOM", "Assembly-Documentation"]
+        results = []
+        for variant in variants:
+            outjob_path = project_dir / "Settings" / f"Hermes_Review_Variant-{variant}.OutJob"
+            if not outjob_path.exists():
+                _create_hermes_review_outjobs(str(project_dir), [variant])
+            response = await altium_bridge.execute_command(
+                "run_output_jobs",
+                {"container_names": container_names, "outjob_path": str(outjob_path)},
+            )
+            results.append({"variant": variant, "outjob_path": str(outjob_path), "response": response})
+        return json.dumps({"project_dir": str(project_dir), "containers": container_names, "results": results}, indent=2)
+    except Exception as exc:
+        logger.exception("Failed to run review exports")
+        return json.dumps({"error": str(exc)})
+
 
 @mcp.tool()
 async def get_all_component_property_names(ctx: Context) -> str:
@@ -1475,9 +1683,9 @@ async def get_pcb_layer_stackup(ctx: Context) -> str:
     return json.dumps(stackup_data, indent=2)
 
 @mcp.tool()
-async def get_output_job_containers(ctx: Context) -> str:
+async def get_output_job_containers(ctx: Context, outjob_path: str = "") -> str:
     """
-    Get all available output job containers from a specified OutJob file
+    Get all available output job containers from an OutJob file.
     
     Args:
         outjob_path (str): Path to the OutJob file (optional, will use first open OutJob if not provided)
@@ -1485,12 +1693,11 @@ async def get_output_job_containers(ctx: Context) -> str:
     Returns:
         str: JSON array with all output job containers and their properties
     """
-    logger.info("Getting output job containers from the first open OutJob")
+    logger.info(f"Getting output job containers from OutJob: {outjob_path or '[first open]'}")
     
-    # Execute the command in Altium to get output job containers
     response = await altium_bridge.execute_command(
         "get_output_job_containers", 
-        {}  # No parameters needed - will use first open OutJob
+        {"outjob_path": outjob_path} if outjob_path else {}
     )
     
     # Check for success
@@ -1510,23 +1717,28 @@ async def get_output_job_containers(ctx: Context) -> str:
     return containers_data  # Already in JSON format
 
 @mcp.tool()
-async def run_output_jobs(ctx: Context, container_names: list) -> str:
+async def run_output_jobs(ctx: Context, container_names: list, outjob_path: str = "") -> str:
     """
-    Run specified output job containers
+    Run specified output job containers.
     
     Args:
         container_names (list): List of container names to run
+        outjob_path (str): Path to the OutJob file (optional, will use first open OutJob if not provided)
     
     Returns:
         str: JSON object with results of running the output jobs
     """
     logger.info(f"Running output jobs")
     logger.info(f"Containers to run: {container_names}")
+    logger.info(f"OutJob path: {outjob_path or '[first open]'}")
     
-    # Execute the command in Altium to run output jobs
+    request = {"container_names": container_names}
+    if outjob_path:
+        request["outjob_path"] = outjob_path
+
     response = await altium_bridge.execute_command(
         "run_output_jobs", 
-        {"container_names": container_names}
+        request
     )
     
     # Check for success

@@ -548,7 +548,7 @@ begin
     end;
     
     // Call the appropriate function
-    Result := GetOutputJobContainers(ROOT_DIR);
+    Result := GetOutputJobContainers(OutJobPath, ROOT_DIR);
 end;
 
 // Function to execute run output jobs
@@ -557,14 +557,22 @@ var
     ParamValue: String;
     i: Integer;
     ContainersList: TStringList;
+    OutJobPath: String;
 begin
     ContainersList := TStringList.Create;
+    OutJobPath := '';
     
     try
         // Parse parameters from the request
         for i := 0 to RequestData.Count - 1 do
         begin
-            if (Pos('"container_names"', RequestData[i]) > 0) then
+            if (Pos('"outjob_path"', RequestData[i]) > 0) then
+            begin
+                ParamValue := Copy(RequestData[i], Pos(':', RequestData[i]) + 1, Length(RequestData[i]));
+                ParamValue := TrimJSON(ParamValue);
+                OutJobPath := ParamValue;
+            end
+            else if (Pos('"container_names"', RequestData[i]) > 0) then
             begin
                 // Parse the array in the next lines
                 i := i + 1; // Move to the next line (should be '[')
@@ -587,7 +595,7 @@ begin
         
         if ContainersList.Count > 0 then
         begin
-            Result := RunOutputJobs(ContainersList, ROOT_DIR);
+            Result := RunOutputJobs(ContainersList, OutJobPath, ROOT_DIR);
         end
         else
         begin

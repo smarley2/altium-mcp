@@ -100,7 +100,9 @@ begin
 
     // Commands that handle their own document management - skip focusing
     if (CommandName = 'search_library_symbol') or
-       (CommandName = 'create_pcb_footprint') then
+       (CommandName = 'create_pcb_footprint') or
+       (CommandName = 'get_output_job_containers') or
+       (CommandName = 'run_output_jobs') then
     begin
         Result := True;
         Exit;
@@ -362,8 +364,8 @@ begin
     end;
 end;
 
-// Get all available output job containers from the first open OutJob
-function GetOutputJobContainers(ROOT_DIR: String): String;
+// Get all available output job containers from the requested OutJob, or from the first open OutJob when blank
+function GetOutputJobContainers(RequestedOutJobPath: String; ROOT_DIR: String): String;
 var
     OutJobPath: String;
     IniFile: TIniFile;
@@ -375,10 +377,12 @@ var
     ContainerProps: TStringList;
     OutputLines: TStringList;
 begin
-    // Get the path of the first open OutJob
-    OutJobPath := GetOpenOutputJob();
+    // Use requested OutJob when supplied; otherwise fall back to first open OutJob
+    OutJobPath := RequestedOutJobPath;
+    if OutJobPath = '' then
+        OutJobPath := GetOpenOutputJob();
 
-    // Exit if no open OutJob was found
+    // Exit if no OutJob was found
     if OutJobPath = '' then
     begin
         ResultProps := TStringList.Create;
@@ -475,7 +479,7 @@ begin
 end;
 
 // Run selected output job containers with simplified logic
-function RunOutputJobs(ContainerNames: TStringList, ROOT_DIR: String): String;
+function RunOutputJobs(ContainerNames: TStringList; RequestedOutJobPath: String; ROOT_DIR: String): String;
 var
     OutJobPath: String;
     IniFile: TIniFile;
@@ -491,10 +495,12 @@ var
     OutJobDoc: IServerDocument;
     OutputLines: TStringList;
 begin
-    // Get the path of the first open OutJob
-    OutJobPath := GetOpenOutputJob();
+    // Use requested OutJob when supplied; otherwise fall back to first open OutJob
+    OutJobPath := RequestedOutJobPath;
+    if OutJobPath = '' then
+        OutJobPath := GetOpenOutputJob();
 
-    // Exit if no open OutJob was found
+    // Exit if no OutJob was found
     if OutJobPath = '' then
     begin
         ResultProps := TStringList.Create;
