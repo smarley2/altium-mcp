@@ -183,8 +183,14 @@ If you register the server with another name, replace `altium` in the prefix wit
 
 
 ### Output Jobs
+- `prepare_hermes_review_package`: High-level Hermes workflow. Creates/updates Hermes review OutJobs, runs review export containers, verifies generated files, writes per-variant `manifest.json` files, and returns a compact handoff summary. In Hermes with server name `altium`, call it as `mcp_altium_prepare_hermes_review_package`.
+- `get_project_info`: Inspect a project folder or `.PrjPcb` path for project files, variants, OutJobs, schematic documents, and PCB documents.
+- `list_project_variants`: List variants discovered from project OutJobs.
+- `create_hermes_review_outjobs`: Create/update `Settings/Hermes_Review_Variant-*.OutJob` files for the requested variants.
+- `get_hermes_review_outjobs`: Summarize Hermes review OutJobs and their containers/outputs.
+- `run_review_exports`: Run Hermes review OutJob containers and summarize generated files.
 - `get_output_job_containers`: Using currently open .OutJob file, reads all available output containers
-- `run_output_jobs`: Pass a list of output job container names from the currently open .OutJob to run any number of them. `.OutJob` must be the currently focused document.
+- `run_output_jobs`: Pass a list of output job container names from the currently open .OutJob to run any number of them. `.OutJob` must be the currently focused document or pass an explicit `outjob_path` when available.
 
 ### Component Information
 - `get_all_designators`: Get a list of all component designators in the current board

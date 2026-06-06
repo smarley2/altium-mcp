@@ -564,27 +564,172 @@ async def get_hermes_review_outjobs(ctx: Context, project_path: str = "") -> str
         return json.dumps({"error": str(exc)})
 
 
+DEFAULT_REVIEW_CONTAINERS = [
+    "Assembly-Documentation",
+    "BOM",
+    "Design-Checks-Documentation",
+    "PCB-Specification",
+]
+
+
+def _resolve_review_variants(project_dir: Path, variants: Optional[list[str]] = None) -> list[str]:
+    selected = variants or _discover_variants(project_dir)
+    return [str(v) for v in selected if str(v).strip() and str(v).strip() != "[No Variations]"]
+
+
+def _summarize_review_output_folder(
+    project_dir: Path,
+    variant: str,
+    container_names: list[str],
+    outjob_path: Path,
+    export_response: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    output_folder = project_dir / "Project_Outputs" / "Hermes_Review" / f"Variant-{variant}"
+    output_folder.mkdir(parents=True, exist_ok=True)
+
+    files = []
+    total_bytes = 0
+    missing_or_empty = []
+    for path in sorted(p for p in output_folder.rglob("*") if p.is_file()):
+        if path.name == "manifest.json":
+            continue
+        size = path.stat().st_size
+        rel_path = str(path.relative_to(output_folder))
+        total_bytes += size
+        files.append({"path": str(path), "relative_path": rel_path, "bytes": size})
+        if size <= 0:
+            missing_or_empty.append(str(path))
+
+    summary = {
+        "variant": variant,
+        "folder": str(output_folder),
+        "outjob_path": str(outjob_path),
+        "containers": container_names,
+        "file_count": len(files),
+        "total_bytes": total_bytes,
+        "missing_or_empty": missing_or_empty,
+        "files": files,
+        "export_response": export_response,
+    }
+    manifest_path = output_folder / "manifest.json"
+    manifest_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    summary["manifest"] = str(manifest_path)
+    return summary
+
+
+def _review_handoff(outputs: list[Dict[str, Any]]) -> Dict[str, Any]:
+    handoff = {}
+    for output in outputs:
+        handoff[f"Variant-{output['variant']}"] = ["electronic-schematic-review"]
+        if any("bom" in item["relative_path"].lower() for item in output.get("files", [])):
+            handoff[f"Variant-{output['variant']} BOM files"] = ["windchill-bom-review"]
+    return handoff
+
+
+async def _run_review_exports_for_variants(
+    project_dir: Path,
+    variants: list[str],
+    container_names: list[str],
+) -> Dict[str, Any]:
+    results = []
+    outputs = []
+    warnings = []
+    for variant in variants:
+        outjob_path = project_dir / "Settings" / f"Hermes_Review_Variant-{variant}.OutJob"
+        if not outjob_path.exists():
+            _create_hermes_review_outjobs(str(project_dir), [variant])
+        response = await altium_bridge.execute_command(
+            "run_output_jobs",
+            {"container_names": container_names, "outjob_path": str(outjob_path)},
+        )
+        results.append({"variant": variant, "outjob_path": str(outjob_path), "response": response})
+        output_summary = _summarize_review_output_folder(
+            project_dir,
+            variant,
+            container_names,
+            outjob_path,
+            response if isinstance(response, dict) else {"raw_response": response},
+        )
+        outputs.append(output_summary)
+        if not output_summary["file_count"]:
+            warnings.append(
+                f"Variant {variant}: no generated files found under {output_summary['folder']} after export command"
+            )
+        if output_summary["missing_or_empty"]:
+            warnings.append(
+                f"Variant {variant}: {len(output_summary['missing_or_empty'])} generated files are empty"
+            )
+    return {"results": results, "outputs": outputs, "warnings": warnings}
+
+
 @mcp.tool()
 async def run_review_exports(ctx: Context, project_path: str = "", variants: list = None, container_names: list = None) -> str:
-    """Run Hermes review OutJob containers for all variants by default."""
+    """Run Hermes review OutJob containers for all variants by default and summarize generated files."""
     try:
         project_dir = _normalize_project_dir(project_path)
-        variants = variants or _discover_variants(project_dir)
-        container_names = container_names or ["Design-Checks-Documentation", "BOM", "Assembly-Documentation"]
-        results = []
-        for variant in variants:
-            outjob_path = project_dir / "Settings" / f"Hermes_Review_Variant-{variant}.OutJob"
-            if not outjob_path.exists():
-                _create_hermes_review_outjobs(str(project_dir), [variant])
-            response = await altium_bridge.execute_command(
-                "run_output_jobs",
-                {"container_names": container_names, "outjob_path": str(outjob_path)},
-            )
-            results.append({"variant": variant, "outjob_path": str(outjob_path), "response": response})
-        return json.dumps({"project_dir": str(project_dir), "containers": container_names, "results": results}, indent=2)
+        selected_variants = _resolve_review_variants(project_dir, variants or None)
+        selected_containers = container_names or DEFAULT_REVIEW_CONTAINERS
+        run_result = await _run_review_exports_for_variants(project_dir, selected_variants, selected_containers)
+        success = bool(selected_variants) and not run_result["warnings"]
+        return json.dumps({
+            "success": success,
+            "project_dir": str(project_dir),
+            "containers": selected_containers,
+            "variants": selected_variants,
+            **run_result,
+        }, indent=2)
     except Exception as exc:
         logger.exception("Failed to run review exports")
-        return json.dumps({"error": str(exc)})
+        return json.dumps({"success": False, "error": str(exc)})
+
+
+@mcp.tool()
+async def prepare_hermes_review_package(ctx: Context, project_path: str = "", variants: list = None, container_names: list = None) -> str:
+    """Create/update Hermes review OutJobs, run review exports, verify generated files, and write per-variant manifests.
+
+    This is the preferred high-level workflow for Hermes because it returns one compact
+    package summary instead of requiring multiple agent/tool exchanges.
+    """
+    try:
+        project_dir = _normalize_project_dir(project_path)
+        if not project_dir.exists():
+            raise FileNotFoundError(f"Project directory does not exist: {project_dir}")
+
+        selected_variants = _resolve_review_variants(project_dir, variants or None)
+        selected_containers = container_names or DEFAULT_REVIEW_CONTAINERS
+        outjob_result = _create_hermes_review_outjobs(str(project_dir), selected_variants)
+        run_result = await _run_review_exports_for_variants(project_dir, selected_variants, selected_containers)
+
+        warnings = list(run_result["warnings"])
+        if not selected_variants:
+            warnings.append("No real variants were selected or discovered")
+
+        response_failures = []
+        for result in run_result["results"]:
+            response = result.get("response")
+            if isinstance(response, dict) and response.get("success") is False:
+                response_failures.append({
+                    "variant": result.get("variant"),
+                    "error": response.get("error", "MCP export command returned success=false"),
+                })
+
+        success = bool(selected_variants) and not warnings and not response_failures
+        return json.dumps({
+            "success": success,
+            "project_dir": str(project_dir),
+            "project_file": str(_find_project_file(project_dir)) if _find_project_file(project_dir) else None,
+            "variants": selected_variants,
+            "containers": selected_containers,
+            "outjobs": [item.get("path") for item in outjob_result.get("outjobs", [])],
+            "outputs": run_result["outputs"],
+            "handoff": _review_handoff(run_result["outputs"]),
+            "export_results": run_result["results"],
+            "warnings": warnings,
+            "response_failures": response_failures,
+        }, indent=2)
+    except Exception as exc:
+        logger.exception("Failed to prepare Hermes review package")
+        return json.dumps({"success": False, "error": str(exc)})
 
 
 @mcp.tool()
