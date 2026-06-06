@@ -434,23 +434,6 @@ DEFAULT_REVIEW_CONTAINERS = [
     "PCB-Specification",
 ]
 
-REVIEW_OUTPUT_KEYWORDS = [
-    "assembly",
-    "bom",
-    "bill of materials",
-    "design check",
-    "design rule",
-    "drc",
-    "erc",
-    "electrical rule",
-    "pcb specification",
-    "schematic",
-    "pdf",
-    "step",
-    "validation",
-]
-
-
 def _backup_file(path: Path) -> Optional[Path]:
     """Create a timestamped side-by-side backup if the file exists."""
     if not path.exists():
@@ -526,42 +509,22 @@ def _set_ini_line(text: str, key: str, value: str) -> str:
     return text
 
 
-def _enable_review_outputs_by_name(text: str, container_names: Optional[list[str]] = None) -> str:
-    """Enable review-relevant outputs by output/container names, not fixed indices."""
-    parser = configparser.ConfigParser(interpolation=None, strict=False)
-    parser.optionxform = str
-    try:
-        parser.read_string(text)
-    except configparser.Error:
-        logger.warning("Could not parse OutJob while enabling review outputs; preserving original enable flags")
-        return text
-    if not parser.has_section("OutputGroup1"):
-        return text
+def _enable_review_outputs_by_template_indices(text: str) -> str:
+    """Enable the known review outputs from the existing project template.
 
-    group = parser["OutputGroup1"]
-    target_containers = {name.lower() for name in (container_names or DEFAULT_REVIEW_CONTAINERS)}
-    medium_indices = []
-    i = 1
-    while group.get(f"OutputMedium{i}"):
-        name = group.get(f"OutputMedium{i}", "")
-        if name.lower() in target_containers:
-            medium_indices.append(i)
-        i += 1
-
-    i = 1
-    while group.get(f"OutputType{i}"):
-        descriptor = " ".join([
-            group.get(f"OutputName{i}", ""),
-            group.get(f"OutputType{i}", ""),
-            group.get(f"OutputCategory{i}", ""),
-        ]).lower()
-        if any(keyword in descriptor for keyword in REVIEW_OUTPUT_KEYWORDS):
-            text = _set_ini_line(text, f"OutputEnabled{i}", "1")
-            for medium_index in medium_indices:
-                key = f"OutputEnabled{i}_OutputMedium{medium_index}"
-                if re.search(rf"(?m)^{re.escape(key)}=", text):
-                    text = _set_ini_line(text, key, "2")
-        i += 1
+    Keep these indices hard coded for now because the current project template is
+    stable and this makes debugging against Altium's OutJob UI straightforward.
+    Use get_output_job_containers / get_hermes_review_outjobs to inspect index-to-name
+    mapping before changing these values.
+    """
+    hardcoded_enables = {
+        "OutputEnabled3": "1",
+        "OutputEnabled3_OutputMedium5": "2",
+        "OutputEnabled14": "1",
+        "OutputEnabled15": "1",
+    }
+    for key, value in hardcoded_enables.items():
+        text = _set_ini_line(text, key, value)
     return text
 
 
@@ -624,7 +587,7 @@ def _create_hermes_review_outjobs(project_path: str = "", variants: Optional[lis
         if pcb_doc:
             pcb_path = str(pcb_doc).replace("/", "\\")
             text = re.sub(r"DocumentPath=[^|\r\n]*?\.PcbDoc", lambda m: "DocumentPath=" + pcb_path, text)
-        text = _enable_review_outputs_by_name(text)
+        text = _enable_review_outputs_by_template_indices(text)
         rel_root = f"Project_Outputs\\Hermes_Review\\Variant-{variant}\\"
         abs_root = str((output_root / f"Variant-{variant}")).replace("/", "\\") + "\\"
         text = re.sub(r"(?m)^OutputBasePath\d+=.*$", lambda m: m.group(0).split("=")[0] + "=" + rel_root, text)
