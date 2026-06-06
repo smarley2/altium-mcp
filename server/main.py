@@ -20,6 +20,7 @@ import base64
 import glob
 import re
 import configparser
+import shutil
 
 # Configure logging
 logging.basicConfig(
@@ -426,6 +427,144 @@ def _discover_variants(project_dir: Path) -> list[str]:
     return sorted(variants)
 
 
+DEFAULT_REVIEW_CONTAINERS = [
+    "Assembly-Documentation",
+    "BOM",
+    "Design-Checks-Documentation",
+    "PCB-Specification",
+]
+
+REVIEW_OUTPUT_KEYWORDS = [
+    "assembly",
+    "bom",
+    "bill of materials",
+    "design check",
+    "design rule",
+    "drc",
+    "erc",
+    "electrical rule",
+    "pcb specification",
+    "schematic",
+    "pdf",
+    "step",
+    "validation",
+]
+
+
+def _backup_file(path: Path) -> Optional[Path]:
+    """Create a timestamped side-by-side backup if the file exists."""
+    if not path.exists():
+        return None
+    timestamp = time.strftime("%Y%m%d_%H%M%S")
+    backup = path.with_name(f"{path.name}.bak_{timestamp}")
+    suffix = 1
+    while backup.exists():
+        backup = path.with_name(f"{path.name}.bak_{timestamp}_{suffix}")
+        suffix += 1
+    shutil.copy2(path, backup)
+    return backup
+
+
+def _normalize_altium_rel_path(path: str) -> str:
+    return path.replace("/", "\\").strip().lower()
+
+
+def _register_outjobs_in_project(project_dir: Path, outjob_paths: list[Path]) -> Dict[str, Any]:
+    """Add missing Hermes OutJobs as project documents in the .PrjPcb file.
+
+    The OutJob files are useful on disk, but Altium treats project-registered
+    OutJobs more consistently. This edits the text .PrjPcb directly and creates
+    a backup before changing it.
+    """
+    project_file = _find_project_file(project_dir)
+    if not project_file:
+        return {"project_file": None, "added": [], "already_present": [], "backup": None, "warning": "No .PrjPcb file found"}
+
+    text = project_file.read_text(encoding="latin-1")
+    existing_paths = {
+        _normalize_altium_rel_path(match.group(1))
+        for match in re.finditer(r"(?m)^DocumentPath=(.+)$", text)
+    }
+    doc_numbers = [int(match.group(1)) for match in re.finditer(r"(?m)^\[Document(\d+)\]$", text)]
+    next_doc = max(doc_numbers, default=0) + 1
+
+    added = []
+    already_present = []
+    sections = []
+    for outjob_path in outjob_paths:
+        try:
+            rel_path = outjob_path.relative_to(project_dir)
+        except ValueError:
+            rel_path = outjob_path
+        altium_path = str(rel_path).replace("/", "\\")
+        if _normalize_altium_rel_path(altium_path) in existing_paths:
+            already_present.append(altium_path)
+            continue
+        sections.append(f"\n[Document{next_doc}]\nDocumentPath={altium_path}\n")
+        added.append(altium_path)
+        existing_paths.add(_normalize_altium_rel_path(altium_path))
+        next_doc += 1
+
+    backup = None
+    if added:
+        backup = _backup_file(project_file)
+        project_file.write_text(text.rstrip() + "\n" + "".join(sections), encoding="latin-1")
+
+    return {
+        "project_file": str(project_file),
+        "added": added,
+        "already_present": already_present,
+        "backup": str(backup) if backup else None,
+    }
+
+
+def _set_ini_line(text: str, key: str, value: str) -> str:
+    pattern = rf"(?m)^{re.escape(key)}=.*$"
+    replacement = f"{key}={value}"
+    if re.search(pattern, text):
+        return re.sub(pattern, replacement, text, count=1)
+    return text
+
+
+def _enable_review_outputs_by_name(text: str, container_names: Optional[list[str]] = None) -> str:
+    """Enable review-relevant outputs by output/container names, not fixed indices."""
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser.optionxform = str
+    try:
+        parser.read_string(text)
+    except configparser.Error:
+        logger.warning("Could not parse OutJob while enabling review outputs; preserving original enable flags")
+        return text
+    if not parser.has_section("OutputGroup1"):
+        return text
+
+    group = parser["OutputGroup1"]
+    target_containers = {name.lower() for name in (container_names or DEFAULT_REVIEW_CONTAINERS)}
+    medium_indices = []
+    i = 1
+    while group.get(f"OutputMedium{i}"):
+        name = group.get(f"OutputMedium{i}", "")
+        if name.lower() in target_containers:
+            medium_indices.append(i)
+        i += 1
+
+    i = 1
+    while group.get(f"OutputType{i}"):
+        descriptor = " ".join([
+            group.get(f"OutputName{i}", ""),
+            group.get(f"OutputType{i}", ""),
+            group.get(f"OutputCategory{i}", ""),
+        ]).lower()
+        if any(keyword in descriptor for keyword in REVIEW_OUTPUT_KEYWORDS):
+            text = _set_ini_line(text, f"OutputEnabled{i}", "1")
+            for medium_index in medium_indices:
+                key = f"OutputEnabled{i}_OutputMedium{medium_index}"
+                if re.search(rf"(?m)^{re.escape(key)}=", text):
+                    text = _set_ini_line(text, key, "2")
+        i += 1
+    return text
+
+
 def _summarize_outjob(outjob_path: Path) -> Dict[str, Any]:
     parser = configparser.ConfigParser(interpolation=None, strict=False)
     parser.optionxform = str
@@ -485,10 +624,7 @@ def _create_hermes_review_outjobs(project_path: str = "", variants: Optional[lis
         if pcb_doc:
             pcb_path = str(pcb_doc).replace("/", "\\")
             text = re.sub(r"DocumentPath=[^|\r\n]*?\.PcbDoc", lambda m: "DocumentPath=" + pcb_path, text)
-        text = re.sub(r"(?m)^OutputEnabled3=0$", "OutputEnabled3=1", text, count=1)
-        text = re.sub(r"(?m)^OutputEnabled3_OutputMedium5=0$", "OutputEnabled3_OutputMedium5=2", text, count=1)
-        text = re.sub(r"(?m)^OutputEnabled14=0$", "OutputEnabled14=1", text, count=1)
-        text = re.sub(r"(?m)^OutputEnabled15=0$", "OutputEnabled15=1", text, count=1)
+        text = _enable_review_outputs_by_name(text)
         rel_root = f"Project_Outputs\\Hermes_Review\\Variant-{variant}\\"
         abs_root = str((output_root / f"Variant-{variant}")).replace("/", "\\") + "\\"
         text = re.sub(r"(?m)^OutputBasePath\d+=.*$", lambda m: m.group(0).split("=")[0] + "=" + rel_root, text)
@@ -500,16 +636,21 @@ def _create_hermes_review_outjobs(project_path: str = "", variants: Optional[lis
         )
         if "[HermesReview]" not in text:
             text += marker
+        backup = _backup_file(dst)
         dst.write_text(text, encoding="latin-1")
         (output_root / f"Variant-{variant}").mkdir(parents=True, exist_ok=True)
-        created.append(_summarize_outjob(dst))
+        outjob_summary = _summarize_outjob(dst)
+        outjob_summary["backup"] = str(backup) if backup else None
+        created.append(outjob_summary)
     project_file = _find_project_file(project_dir)
+    project_registration = _register_outjobs_in_project(project_dir, [Path(item["path"]) for item in created])
     return {
         "project_dir": str(project_dir),
         "project_file": str(project_file) if project_file else None,
         "variants": variants,
         "review_output_root": str(output_root),
         "outjobs": created,
+        "project_registration": project_registration,
     }
 
 
@@ -562,14 +703,6 @@ async def get_hermes_review_outjobs(ctx: Context, project_path: str = "") -> str
         return json.dumps(outjobs, indent=2)
     except Exception as exc:
         return json.dumps({"error": str(exc)})
-
-
-DEFAULT_REVIEW_CONTAINERS = [
-    "Assembly-Documentation",
-    "BOM",
-    "Design-Checks-Documentation",
-    "PCB-Specification",
-]
 
 
 def _resolve_review_variants(project_dir: Path, variants: Optional[list[str]] = None) -> list[str]:
@@ -721,6 +854,7 @@ async def prepare_hermes_review_package(ctx: Context, project_path: str = "", va
             "variants": selected_variants,
             "containers": selected_containers,
             "outjobs": [item.get("path") for item in outjob_result.get("outjobs", [])],
+            "project_registration": outjob_result.get("project_registration"),
             "outputs": run_result["outputs"],
             "handoff": _review_handoff(run_result["outputs"]),
             "export_results": run_result["results"],
