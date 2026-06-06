@@ -25,6 +25,8 @@ The easiest way to install is to use Claude Code, point it to this repo and ask 
 
 [Watch on YouTube](https://youtu.be/HKQMK-hluLs)
 
+### Claude Desktop
+
 1. Make sure Claude has Python 3.10+ installed: `drop down > File > Settings > Extensions > Advanced > Python`. If not, install Python and add it to PATH.
 2. Download the `altium-mcp.dxt` desktop extension file from [releases](https://github.com/coffeenmusic/altium-mcp/releases)
 3. In Claude Desktop on Windows: `drop down > File > Settings > Extensions > Advanced > Install Extension...` Select the .dxt file
@@ -32,6 +34,33 @@ The easiest way to install is to use Claude Code, point it to this repo and ask 
 You shouldn't need to restart Claude and you should now see altium-mcp in the tool menu near the search bar.
 
 ![altium-mcp in the tools menu](assets/extension.jpg)
+
+### Hermes Agent on Windows
+
+Hermes can use this server through its native MCP client. Run these commands in PowerShell on the same Windows machine that has Altium Designer installed:
+
+```powershell
+git clone https://github.com/coffeenmusic/altium-mcp.git
+cd altium-mcp
+powershell -ExecutionPolicy Bypass -File .\install_altium_mcp_for_hermes_windows.ps1
+```
+
+The installer:
+
+1. Verifies that `python`, `hermes`, `start_server.py`, `server/main.py`, and the Altium script project are present.
+2. Creates `server\.venv` and installs the pinned MCP server dependencies.
+3. Registers the MCP server with Hermes as `altium` using `hermes mcp add altium --command python --args <repo>\start_server.py`.
+4. Runs `hermes mcp test altium` so install failures are visible immediately.
+
+If Hermes is already running, restart it or run `/reload-mcp` after installation so the MCP tool schemas are rebuilt.
+
+If the tools do not appear in Hermes, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\diagnose_altium_mcp_hermes_windows.ps1
+```
+
+Then paste the diagnostic output into Hermes for troubleshooting.
 
 ## Creating a new .dxt (For Developers)
 
@@ -139,7 +168,19 @@ When launching claude for the first time, the server will automatically try to l
 
 ## Available Tools
 
-The server provides several tools to interact with Altium Designer:
+The server provides several tools to interact with Altium Designer.
+
+### Tool names in Hermes
+
+Hermes prefixes tools imported from MCP servers as `mcp_{server_name}_{tool_name}`. If you register this server with the default name `altium`, the tools below appear in Hermes as:
+
+- `get_all_designators` -> `mcp_altium_get_all_designators`
+- `get_component_data` -> `mcp_altium_get_component_data`
+- `get_screenshot` -> `mcp_altium_get_screenshot`
+- `get_server_status` -> `mcp_altium_get_server_status`
+
+If you register the server with another name, replace `altium` in the prefix with that name.
+
 
 ### Output Jobs
 - `get_output_job_containers`: Using currently open .OutJob file, reads all available output containers
