@@ -143,6 +143,342 @@ begin
     end;
 end;
 
+
+
+// Function to get all net classes and their members
+function GetNetClasses(ROOT_DIR: String): String;
+var
+    Board          : IPCB_Board;
+    ClassIterator  : IPCB_BoardIterator;
+    NetClass       : IPCB_ObjectClass;
+    ClassesArray   : TStringList;
+    ClassProps     : TStringList;
+    MembersArray   : TStringList;
+    OutputLines    : TStringList;
+    i              : Integer;
+begin
+    Board := PCBServer.GetCurrentPCBBoard;
+    if (Board = Nil) then
+    begin
+        Result := '[]';
+        Exit;
+    end;
+
+    ClassesArray := TStringList.Create;
+    try
+        ClassIterator := Board.BoardIterator_Create;
+        ClassIterator.SetState_FilterAll;
+        ClassIterator.AddFilter_ObjectSet(MkSet(eClassObject));
+
+        NetClass := ClassIterator.FirstPCBObject;
+        while (NetClass <> Nil) do
+        begin
+            if (NetClass.MemberKind = eClassMemberKind_Net) then
+            begin
+                ClassProps := TStringList.Create;
+                MembersArray := TStringList.Create;
+                try
+                    AddJSONProperty(ClassProps, 'name', NetClass.Name);
+                    AddJSONProperty(ClassProps, 'member_kind', 'Net');
+                    AddJSONBoolean(ClassProps, 'super_class', NetClass.SuperClass);
+
+                    for i := 0 to NetClass.MemberCount - 1 do
+                        MembersArray.Add('"' + JSONEscapeString(NetClass.MemberName[i]) + '"');
+
+                    ClassProps.Add(BuildJSONArray(MembersArray, 'members'));
+                    ClassesArray.Add(BuildJSONObject(ClassProps, 1));
+                finally
+                    ClassProps.Free;
+                    MembersArray.Free;
+                end;
+            end;
+            NetClass := ClassIterator.NextPCBObject;
+        end;
+
+        Board.BoardIterator_Destroy(ClassIterator);
+
+        OutputLines := TStringList.Create;
+        try
+            OutputLines.Text := BuildJSONArray(ClassesArray);
+            Result := WriteJSONToFile(OutputLines, ROOT_DIR+'\temp_net_classes.json');
+        finally
+            OutputLines.Free;
+        end;
+    finally
+        ClassesArray.Free;
+    end;
+end;
+
+// Function to get all clearance rules with numeric gap in mm
+function GetClearanceRules(ROOT_DIR: String): String;
+var
+    Board          : IPCB_Board;
+    Rule           : IPCB_Rule;
+    ClearanceRule  : IPCB_ClearanceConstraint;
+    BoardIterator  : IPCB_BoardIterator;
+    RulesArray     : TStringList;
+    RuleProps      : TStringList;
+    OutputLines    : TStringList;
+begin
+    Board := PCBServer.GetCurrentPCBBoard;
+    if (Board = Nil) then
+    begin
+        Result := '[]';
+        Exit;
+    end;
+
+    RulesArray := TStringList.Create;
+    try
+        BoardIterator := Board.BoardIterator_Create;
+        BoardIterator.AddFilter_ObjectSet(MkSet(eRuleObject));
+        BoardIterator.AddFilter_LayerSet(AllLayers);
+        BoardIterator.AddFilter_Method(eProcessAll);
+
+        Rule := BoardIterator.FirstPCBObject;
+        while (Rule <> Nil) do
+        begin
+            if (Rule.RuleKind = eRule_Clearance) then
+            begin
+                ClearanceRule := Rule;
+                RuleProps := TStringList.Create;
+                try
+                    AddJSONProperty(RuleProps, 'name', Rule.Name);
+                    AddJSONProperty(RuleProps, 'descriptor', Rule.Descriptor);
+                    AddJSONProperty(RuleProps, 'rule_kind', Rule.GetState_ShortDescriptorString);
+                    AddJSONBoolean(RuleProps, 'enabled', Rule.DRCEnabled);
+                    AddJSONNumber(RuleProps, 'gap_mm', CoordToMMs(ClearanceRule.Gap));
+                    AddJSONProperty(RuleProps, 'scope1', Rule.Scope1Expression);
+                    AddJSONProperty(RuleProps, 'scope2', Rule.Scope2Expression);
+                    AddJSONProperty(RuleProps, 'comment', Rule.Comment);
+                    AddJSONProperty(RuleProps, 'unique_id', Rule.UniqueId);
+                    RulesArray.Add(BuildJSONObject(RuleProps, 1));
+                finally
+                    RuleProps.Free;
+                end;
+            end;
+            Rule := BoardIterator.NextPCBObject;
+        end;
+
+        Board.BoardIterator_Destroy(BoardIterator);
+
+        OutputLines := TStringList.Create;
+        try
+            OutputLines.Text := BuildJSONArray(RulesArray);
+            Result := WriteJSONToFile(OutputLines, ROOT_DIR+'\temp_clearance_rules.json');
+        finally
+            OutputLines.Free;
+        end;
+    finally
+        RulesArray.Free;
+    end;
+end;
+
+// Create a new clearance rule or update an existing one by rule name.
+function CreateOrUpdateClearanceRule(RuleName: String; Scope1: String; Scope2: String; ClearanceMM: Double; Enabled: Boolean; Comment: String): String;
+var
+    Board          : IPCB_Board;
+    Rule           : IPCB_Rule;
+    ClearanceRule  : IPCB_ClearanceConstraint;
+    BoardIterator  : IPCB_BoardIterator;
+    ResultProps    : TStringList;
+    OutputLines    : TStringList;
+    Created        : Boolean;
+begin
+    Board := PCBServer.GetCurrentPCBBoard;
+    if (Board = Nil) then
+    begin
+        Result := '{"success": false, "error": "No PCB document is currently active"}';
+        Exit;
+    end;
+
+    if (RuleName = '') then
+    begin
+        Result := '{"success": false, "error": "rule_name is required"}';
+        Exit;
+    end;
+
+    Created := False;
+    ClearanceRule := Nil;
+
+    BoardIterator := Board.BoardIterator_Create;
+    BoardIterator.AddFilter_ObjectSet(MkSet(eRuleObject));
+    BoardIterator.AddFilter_LayerSet(AllLayers);
+    BoardIterator.AddFilter_Method(eProcessAll);
+    Rule := BoardIterator.FirstPCBObject;
+    while (Rule <> Nil) do
+    begin
+        if (Rule.RuleKind = eRule_Clearance) and (Rule.Name = RuleName) then
+        begin
+            ClearanceRule := Rule;
+            Break;
+        end;
+        Rule := BoardIterator.NextPCBObject;
+    end;
+    Board.BoardIterator_Destroy(BoardIterator);
+
+    PCBServer.PreProcess;
+    try
+        if (ClearanceRule = Nil) then
+        begin
+            ClearanceRule := PCBServer.PCBRuleFactory(eRule_Clearance);
+            Created := True;
+            Board.AddPCBObject(ClearanceRule);
+        end;
+
+        PCBServer.SendMessageToRobots(ClearanceRule.I_ObjectAddress, c_Broadcast, PCBM_BeginModify, c_NoEventData);
+        ClearanceRule.Name := RuleName;
+        ClearanceRule.Scope1Expression := Scope1;
+        ClearanceRule.Scope2Expression := Scope2;
+        ClearanceRule.Gap := MMsToCoord(ClearanceMM);
+        ClearanceRule.DRCEnabled := Enabled;
+        if (Comment <> '') then
+            ClearanceRule.Comment := Comment;
+        PCBServer.SendMessageToRobots(ClearanceRule.I_ObjectAddress, c_Broadcast, PCBM_EndModify, c_NoEventData);
+    finally
+        PCBServer.PostProcess;
+    end;
+
+    Client.SendMessage('PCB:Zoom', 'Action=Redraw', 255, Client.CurrentView);
+
+    ResultProps := TStringList.Create;
+    try
+        AddJSONBoolean(ResultProps, 'success', True);
+        AddJSONProperty(ResultProps, 'rule_name', RuleName);
+        AddJSONBoolean(ResultProps, 'created', Created);
+        AddJSONBoolean(ResultProps, 'enabled', Enabled);
+        AddJSONNumber(ResultProps, 'gap_mm', ClearanceMM);
+        AddJSONProperty(ResultProps, 'scope1', Scope1);
+        AddJSONProperty(ResultProps, 'scope2', Scope2);
+        if (Comment <> '') then
+            AddJSONProperty(ResultProps, 'comment', Comment);
+
+        OutputLines := TStringList.Create;
+        try
+            OutputLines.Text := BuildJSONObject(ResultProps);
+            Result := OutputLines.Text;
+        finally
+            OutputLines.Free;
+        end;
+    finally
+        ResultProps.Free;
+    end;
+end;
+
+function PCBMCPRuleKindToString(R: TRuleKind): String;
+begin
+    Result := '';
+    Case R Of
+        eRule_Clearance              : Result := 'Clearance';
+        eRule_ParallelSegment        : Result := 'Parallel Segment';
+        eRule_MaxMinWidth            : Result := 'Max Min Width';
+        eRule_PowerPlaneClearance    : Result := 'Power Plane Clearance';
+        eRule_ShortCircuit           : Result := 'Short Circuit';
+        eRule_BrokenNets             : Result := 'Broken Nets';
+        eRule_ComponentClearance     : Result := 'Component Clearance';
+        eRule_UnconnectedPin         : Result := 'Unconnected Pin';
+    else
+        Result := 'Unknown Rule';
+    End;
+end;
+
+function PCBMCPObjectKindToString(O: TObjectId): String;
+begin
+    Result := '';
+    Case O Of
+        eArcObject        : Result := 'Arc';
+        ePadObject        : Result := 'Pad';
+        eViaObject        : Result := 'Via';
+        eTrackObject      : Result := 'Track';
+        eTextObject       : Result := 'Text';
+        eFillObject       : Result := 'Fill';
+        eConnectionObject : Result := 'Connection';
+        eNetObject        : Result := 'Net';
+        eComponentObject  : Result := 'Component';
+        ePolyObject       : Result := 'Polygon';
+        eRuleObject       : Result := 'Rule';
+        eViolationObject  : Result := 'Violation';
+    else
+        Result := 'Unknown Object';
+    End;
+end;
+
+function GetDRCViolations(ROOT_DIR: String): String;
+var
+    Board          : IPCB_Board;
+    Iterator       : IPCB_BoardIterator;
+    Violation      : IPCB_Violation;
+    Rule           : IPCB_Rule;
+    Primitive      : IPCB_Primitive;
+    ViolationsArray: TStringList;
+    ViolationProps : TStringList;
+    OutputLines    : TStringList;
+begin
+    Board := PCBServer.GetCurrentPCBBoard;
+    if (Board = Nil) then
+    begin
+        Result := '[]';
+        Exit;
+    end;
+
+    ViolationsArray := TStringList.Create;
+    try
+        Iterator := Board.BoardIterator_Create;
+        Iterator.AddFilter_ObjectSet(MkSet(eViolationObject));
+        Iterator.AddFilter_LayerSet(AllLayers);
+        Iterator.AddFilter_Method(eProcessAll);
+
+        Violation := Iterator.FirstPCBObject;
+        while (Violation <> Nil) do
+        begin
+            ViolationProps := TStringList.Create;
+            try
+                AddJSONProperty(ViolationProps, 'name', Violation.Name);
+                AddJSONProperty(ViolationProps, 'description', Violation.Description);
+
+                Rule := Violation.Rule;
+                if (Rule <> Nil) then
+                begin
+                    AddJSONProperty(ViolationProps, 'rule_name', Rule.Name);
+                    AddJSONProperty(ViolationProps, 'rule_kind', PCBMCPRuleKindToString(Rule.RuleKind));
+                    AddJSONProperty(ViolationProps, 'scope1', Rule.Scope1Expression);
+                    AddJSONProperty(ViolationProps, 'scope2', Rule.Scope2Expression);
+                end;
+
+                Primitive := Violation.Primitive1;
+                if (Primitive <> Nil) then
+                begin
+                    AddJSONProperty(ViolationProps, 'object1_kind', PCBMCPObjectKindToString(Primitive.ObjectId));
+                    AddJSONProperty(ViolationProps, 'object1_layer', Layer2String(Primitive.Layer));
+                end;
+
+                Primitive := Violation.Primitive2;
+                if (Primitive <> Nil) then
+                begin
+                    AddJSONProperty(ViolationProps, 'object2_kind', PCBMCPObjectKindToString(Primitive.ObjectId));
+                    AddJSONProperty(ViolationProps, 'object2_layer', Layer2String(Primitive.Layer));
+                end;
+
+                ViolationsArray.Add(BuildJSONObject(ViolationProps, 1));
+            finally
+                ViolationProps.Free;
+            end;
+            Violation := Iterator.NextPCBObject;
+        end;
+
+        Board.BoardIterator_Destroy(Iterator);
+
+        OutputLines := TStringList.Create;
+        try
+            OutputLines.Text := BuildJSONArray(ViolationsArray);
+            Result := WriteJSONToFile(OutputLines, ROOT_DIR+'\temp_drc_violations.json');
+        finally
+            OutputLines.Free;
+        end;
+    finally
+        ViolationsArray.Free;
+    end;
+end;
+
 // Function to get detailed layer stackup information
 function GetPCBLayerStackup(ROOT_DIR): String;
 var

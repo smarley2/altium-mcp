@@ -116,6 +116,10 @@ begin
        (CommandName = 'get_component_pins')                  or
        (CommandName = 'get_pcb_layers')                      or
        (CommandName = 'get_pcb_rules')                       or
+       (CommandName = 'get_net_classes')                     or
+       (CommandName = 'get_clearance_rules')                 or
+       (CommandName = 'create_or_update_clearance_rule')     or
+       (CommandName = 'get_drc_violations')                  or
        (CommandName = 'get_selected_components_coordinates') or
        (CommandName = 'layout_duplicator')                   or
        (CommandName = 'layout_duplicator_apply')             or

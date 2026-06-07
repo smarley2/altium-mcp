@@ -143,6 +143,76 @@ begin
     end;
 end;
 
+
+
+// Extract the create/update clearance rule logic
+function ExecuteCreateOrUpdateClearanceRule(RequestData: TStringList): String;
+var
+    ParamValue: String;
+    i, ValueStart: Integer;
+    RuleName: String;
+    Scope1: String;
+    Scope2: String;
+    ClearanceMM: Double;
+    Enabled: Boolean;
+    Comment: String;
+begin
+    RuleName := '';
+    Scope1 := 'All';
+    Scope2 := 'All';
+    ClearanceMM := 0;
+    Enabled := True;
+    Comment := '';
+
+    for i := 0 to RequestData.Count - 1 do
+    begin
+        if (Pos('"rule_name"', RequestData[i]) > 0) then
+        begin
+            ValueStart := Pos(':', RequestData[i]) + 1;
+            ParamValue := Copy(RequestData[i], ValueStart, Length(RequestData[i]) - ValueStart + 1);
+            RuleName := TrimJSON(ParamValue);
+        end
+        else if (Pos('"scope1"', RequestData[i]) > 0) then
+        begin
+            ValueStart := Pos(':', RequestData[i]) + 1;
+            ParamValue := Copy(RequestData[i], ValueStart, Length(RequestData[i]) - ValueStart + 1);
+            Scope1 := TrimJSON(ParamValue);
+        end
+        else if (Pos('"scope2"', RequestData[i]) > 0) then
+        begin
+            ValueStart := Pos(':', RequestData[i]) + 1;
+            ParamValue := Copy(RequestData[i], ValueStart, Length(RequestData[i]) - ValueStart + 1);
+            Scope2 := TrimJSON(ParamValue);
+        end
+        else if (Pos('"clearance_mm"', RequestData[i]) > 0) then
+        begin
+            ValueStart := Pos(':', RequestData[i]) + 1;
+            ParamValue := Copy(RequestData[i], ValueStart, Length(RequestData[i]) - ValueStart + 1);
+            ClearanceMM := SafeStrToFloat(TrimJSON(ParamValue));
+        end
+        else if (Pos('"enabled"', RequestData[i]) > 0) then
+        begin
+            ValueStart := Pos(':', RequestData[i]) + 1;
+            ParamValue := Copy(RequestData[i], ValueStart, Length(RequestData[i]) - ValueStart + 1);
+            ParamValue := TrimJSON(ParamValue);
+            Enabled := (LowerCase(ParamValue) = 'true') or (ParamValue = '1');
+        end
+        else if (Pos('"comment"', RequestData[i]) > 0) then
+        begin
+            ValueStart := Pos(':', RequestData[i]) + 1;
+            ParamValue := Copy(RequestData[i], ValueStart, Length(RequestData[i]) - ValueStart + 1);
+            Comment := TrimJSON(ParamValue);
+        end;
+    end;
+
+    if (RuleName = '') then
+        Result := '{"success": false, "error": "rule_name is required"}'
+    else if (ClearanceMM <= 0) then
+        Result := '{"success": false, "error": "clearance_mm must be greater than 0"}'
+    else
+        Result := CreateOrUpdateClearanceRule(RuleName, Scope1, Scope2, ClearanceMM, Enabled, Comment);
+end;
+
 // Extract the take view screenshot logic
 function ExecuteTakeViewScreenshot(RequestData: TStringList): String;
 var
@@ -758,6 +828,14 @@ begin
             Result := ExecuteLayoutDuplicatorApply(RequestData);            
         'get_pcb_rules':
             Result := GetPCBRules(ROOT_DIR);
+        'get_net_classes':
+            Result := GetNetClasses(ROOT_DIR);
+        'get_clearance_rules':
+            Result := GetClearanceRules(ROOT_DIR);
+        'create_or_update_clearance_rule':
+            Result := ExecuteCreateOrUpdateClearanceRule(RequestData);
+        'get_drc_violations':
+            Result := GetDRCViolations(ROOT_DIR);
         'get_output_job_containers':
             Result := ExecuteGetOutputJobContainers(RequestData);
         'run_output_jobs':

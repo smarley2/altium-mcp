@@ -1503,6 +1503,100 @@ async def create_net_class(ctx: Context, class_name: str, net_names: list) -> st
     logger.info(f"Net class '{class_name}' created/modified successfully")
     return json.dumps(result, indent=2)
     
+
+@mcp.tool()
+async def get_net_classes(ctx: Context) -> str:
+    """
+    List net classes in the active PCB document, including class members.
+
+    Returns:
+        str: JSON array of objects: name, member_kind, super_class, members.
+    """
+    logger.info("Getting PCB net classes")
+    response = await altium_bridge.execute_command("get_net_classes", {})
+    if not response.get("success", False):
+        error_msg = response.get("error", "Unknown error")
+        logger.error(f"Error getting net classes: {error_msg}")
+        return json.dumps({"error": f"Failed to get net classes: {error_msg}"})
+    return json.dumps(response.get("result", []), indent=2)
+
+@mcp.tool()
+async def get_clearance_rules(ctx: Context) -> str:
+    """
+    List PCB clearance rules from the active PCB document.
+
+    Returns:
+        str: JSON array with name, enabled, gap_mm, scope1, scope2, comment, unique_id.
+    """
+    logger.info("Getting PCB clearance rules")
+    response = await altium_bridge.execute_command("get_clearance_rules", {})
+    if not response.get("success", False):
+        error_msg = response.get("error", "Unknown error")
+        logger.error(f"Error getting clearance rules: {error_msg}")
+        return json.dumps({"error": f"Failed to get clearance rules: {error_msg}"})
+    return json.dumps(response.get("result", []), indent=2)
+
+@mcp.tool()
+async def create_or_update_clearance_rule(
+    ctx: Context,
+    rule_name: str,
+    scope1: str,
+    scope2: str,
+    clearance_mm: float,
+    enabled: bool = True,
+    comment: str = "",
+) -> str:
+    """
+    Create or update a PCB clearance rule in the active PCB document.
+
+    Args:
+        rule_name: Rule name to create or update.
+        scope1: Altium query expression for first object scope, e.g. InNetClass('HV').
+        scope2: Altium query expression for second object scope, e.g. InNetClass('LV').
+        clearance_mm: Minimum clearance/gap in millimetres.
+        enabled: Whether DRC is enabled for the rule.
+        comment: Optional rule comment.
+
+    Returns:
+        str: JSON object describing the rule operation result.
+    """
+    logger.info(f"Creating/updating clearance rule '{rule_name}' at {clearance_mm} mm")
+    if clearance_mm <= 0:
+        return json.dumps({"success": False, "error": "clearance_mm must be greater than 0"})
+
+    response = await altium_bridge.execute_command(
+        "create_or_update_clearance_rule",
+        {
+            "rule_name": rule_name,
+            "scope1": scope1,
+            "scope2": scope2,
+            "clearance_mm": clearance_mm,
+            "enabled": enabled,
+            "comment": comment,
+        },
+    )
+    if not response.get("success", False):
+        error_msg = response.get("error", "Unknown error")
+        logger.error(f"Error creating/updating clearance rule: {error_msg}")
+        return json.dumps({"success": False, "error": f"Failed to create/update clearance rule: {error_msg}"})
+    return json.dumps(response.get("result", {}), indent=2)
+
+@mcp.tool()
+async def get_drc_violations(ctx: Context) -> str:
+    """
+    List currently present PCB DRC violation objects in the active PCB document.
+
+    Returns:
+        str: JSON array of violation records with associated rule and primitive details.
+    """
+    logger.info("Getting PCB DRC violations")
+    response = await altium_bridge.execute_command("get_drc_violations", {})
+    if not response.get("success", False):
+        error_msg = response.get("error", "Unknown error")
+        logger.error(f"Error getting DRC violations: {error_msg}")
+        return json.dumps({"error": f"Failed to get DRC violations: {error_msg}"})
+    return json.dumps(response.get("result", []), indent=2)
+
 @mcp.tool()
 async def set_component_position(ctx: Context, cmp_designator: str, x: float, y: float, rotation: float = -1) -> str:
     """
