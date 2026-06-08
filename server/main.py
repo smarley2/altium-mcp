@@ -428,10 +428,8 @@ def _discover_variants(project_dir: Path) -> list[str]:
 
 
 DEFAULT_REVIEW_CONTAINERS = [
-    "Assembly-Documentation",
     "BOM",
-    "Design-Checks-Documentation",
-    "PCB-Specification",
+    "Assembly-Documentation",
 ]
 
 def _backup_file(path: Path) -> Optional[Path]:
