@@ -116,7 +116,7 @@ def test_create_hermes_review_outjobs_backs_up_existing_review_outjob(tmp_path):
     assert backups[0].read_text(encoding="latin-1") == "existing review outjob"
 
 
-def test_run_review_exports_uses_run_output_jobs_and_warns_when_no_files(tmp_path, monkeypatch):
+def test_prepare_hermes_review_package_uses_run_output_jobs_and_warns_when_no_files(tmp_path, monkeypatch):
     _write_minimal_project(tmp_path)
     _write_minimal_source_outjob(tmp_path)
 
@@ -139,7 +139,7 @@ def test_run_review_exports_uses_run_output_jobs_and_warns_when_no_files(tmp_pat
 
     monkeypatch.setattr(main, "altium_bridge", FakeBridge())
 
-    raw = asyncio.run(main.run_review_exports(None, str(tmp_path), variants=["01"], container_names=["BOM"]))
+    raw = asyncio.run(main.prepare_hermes_review_package(None, str(tmp_path), variants=["01"], container_names=["BOM"]))
 
     assert calls == [
         (
@@ -152,11 +152,11 @@ def test_run_review_exports_uses_run_output_jobs_and_warns_when_no_files(tmp_pat
     ]
     result = main.json.loads(raw)
     assert result["success"] is False
-    assert result["results"][0]["response"]["success"] is True
+    assert result["export_results"][0]["response"]["success"] is True
     assert any("no generated files found" in warning for warning in result["warnings"])
 
 
-def test_run_review_exports_default_containers_exclude_design_checks(tmp_path, monkeypatch):
+def test_prepare_hermes_review_package_default_containers_exclude_design_checks(tmp_path, monkeypatch):
     _write_minimal_project(tmp_path)
     _write_minimal_source_outjob(tmp_path)
 
@@ -183,7 +183,7 @@ def test_run_review_exports_default_containers_exclude_design_checks(tmp_path, m
 
     monkeypatch.setattr(main, "altium_bridge", FakeBridge())
 
-    raw = asyncio.run(main.run_review_exports(None, str(tmp_path), variants=["01"]))
+    raw = asyncio.run(main.prepare_hermes_review_package(None, str(tmp_path), variants=["01"]))
 
     assert calls[0][0] == "run_output_jobs"
     assert calls[0][1]["container_names"] == ["BOM", "Assembly-Documentation"]

@@ -1,0 +1,151 @@
+<mxfile host="Electron" agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) draw.io/26.2.2 Chrome/134.0.6998.178 Electron/35.1.2 Safari/537.36" version="26.2.2">
+  <diagram id="altium-review-workflow" name="Prepare Hermes Review Package Workflow">
+    <mxGraphModel dx="2823" dy="1002" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="800" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="legend_bg" style="rounded=0;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+          <mxGeometry x="10" y="10" width="200" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_title" value="Legend" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="20" width="180" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="leg_agent" value="● Agent" style="ellipse;fillColor=#1f4e79;strokeColor=none;html=1;" parent="1" vertex="1">
+          <mxGeometry x="20" y="50" width="20" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="leg_mcp" value="● MCP Tool" style="ellipse;fillColor=#2e75b6;strokeColor=none;html=1;" parent="1" vertex="1">
+          <mxGeometry x="20" y="75" width="20" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="leg_file" value="● File/Output" style="ellipse;fillColor=#4472c4;strokeColor=none;html=1;" parent="1" vertex="1">
+          <mxGeometry x="20" y="100" width="20" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="leg_altium" value="● Altium System" style="ellipse;fillColor=#ed7d31;strokeColor=none;html=1;" parent="1" vertex="1">
+          <mxGeometry x="20" y="125" width="20" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="agent_start" value="Hermes Agent" style="ellipse;fillColor=#1f4e79;strokeColor=#000000;fontColor=#ffffff;html=1;" parent="1" vertex="1">
+          <mxGeometry x="490" y="20" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;jettySize=auto;orthogonalLoop=1;" parent="1" source="agent_start" target="tool" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="tool" value="mcp_altium_prepare_hermes_review_package" style="ellipse;fillColor=#2e75b6;strokeColor=#000000;fontColor=#ffffff;html=1;" parent="1" vertex="1">
+          <mxGeometry x="450" y="130" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.5;exitY=1;jettySize=auto;orthogonalLoop=1;" parent="1" source="tool" target="step1" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="step1" value="1. Resolve project_path" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#4472c4;strokeColor=#000000;fontColor=#ffffff;" parent="1" vertex="1">
+          <mxGeometry x="470" y="220" width="160" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.5;exitY=1;jettySize=auto;orthogonalLoop=1;" parent="1" source="step1" target="step2" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="step2" value="2. Discover/Select Variants" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#4472c4;strokeColor=#000000;fontColor=#ffffff;" parent="1" vertex="1">
+          <mxGeometry x="470" y="280" width="160" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.5;exitY=1;jettySize=auto;orthogonalLoop=1;" parent="1" source="step2" target="step3" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="step3" value="3. Create/Update OutJob Files" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#4472c4;strokeColor=#000000;fontColor=#ffffff;" parent="1" vertex="1">
+          <mxGeometry x="470" y="340" width="160" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.5;exitY=1;jettySize=auto;orthogonalLoop=1;" parent="1" source="step3" target="step4" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="step4" value="4. Register OutJobs in .PrjPcb" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#4472c4;strokeColor=#000000;fontColor=#ffffff;" parent="1" vertex="1">
+          <mxGeometry x="470" y="400" width="160" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.5;exitY=1;jettySize=auto;orthogonalLoop=1;" parent="1" source="step4" target="step5" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="step5" value="5. Run Export Containers" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#4472c4;strokeColor=#000000;fontColor=#ffffff;" parent="1" vertex="1">
+          <mxGeometry x="470" y="460" width="160" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow7" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.5;exitY=1;jettySize=auto;orthogonalLoop=1;" parent="1" source="step5" target="step6" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="step6" value="6. Generate Output Files" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#4472c4;strokeColor=#000000;fontColor=#ffffff;" parent="1" vertex="1">
+          <mxGeometry x="470" y="520" width="160" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow8" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.5;exitY=1;jettySize=auto;orthogonalLoop=1;" parent="1" source="step6" target="step7" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="step7" value="7. Write manifest.json" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#4472c4;strokeColor=#000000;fontColor=#ffffff;" parent="1" vertex="1">
+          <mxGeometry x="470" y="580" width="160" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow9" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.5;exitY=1;jettySize=auto;orthogonalLoop=1;" parent="1" source="step7" target="step8" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="step8" value="8. Return JSON Summary" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#4472c4;strokeColor=#000000;fontColor=#ffffff;" parent="1" vertex="1">
+          <mxGeometry x="470" y="640" width="160" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow10" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.5;exitY=1;jettySize=auto;orthogonalLoop=1;" parent="1" source="step8" target="agent_end" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="agent_end" value="Back to Agent" style="ellipse;fillColor=#1f4e79;strokeColor=#000000;fontColor=#ffffff;html=1;" parent="1" vertex="1">
+          <mxGeometry x="490" y="710" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="branch_label" value="Per-variant loop:" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="100" y="280" width="250" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="v01_outjob" value="Hermes_Review_Variant-01.OutJob" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#70ad47;strokeColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="155" y="345" width="140" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="v02_outjob" value="Hermes_Review_Variant-02.OutJob" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#70ad47;strokeColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="155" y="385" width="140" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_v01" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0;exitY=0.5;entryX=1;entryY=0.5;jettySize=auto;orthogonalLoop=1;" parent="1" source="step3" target="v01_outjob" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_v02" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0;exitY=0.5;entryX=1;entryY=0.5;jettySize=auto;orthogonalLoop=1;" parent="1" source="step3" target="v02_outjob" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_prj1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;jettySize=auto;orthogonalLoop=1;" parent="1" source="v01_outjob" target="step4" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_prj2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;jettySize=auto;orthogonalLoop=1;" parent="1" source="v02_outjob" target="step4" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="prj_file" value=".PrjPcb" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#70ad47;strokeColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="690" y="405" width="80" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_prj" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.5;exitY=1;entryX=0;entryY=0.5;jettySize=auto;orthogonalLoop=1;" parent="1" source="step4" target="prj_file" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="altium_system" value="Altium Designer" style="ellipse;fillColor=#ed7d31;strokeColor=#000000;fontColor=#ffffff;html=1;" parent="1" vertex="1">
+          <mxGeometry x="200" y="460" width="80" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_altium" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.5;exitY=1;jettySize=auto;orthogonalLoop=1;" parent="1" source="step5" target="altium_system" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="out01" value="Variant-01/ (BOM, DWF, PDF, etc.)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#c00000;strokeColor=#000000;fontColor=#ffffff;" parent="1" vertex="1">
+          <mxGeometry x="165" y="525" width="120" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="out02" value="Variant-02/ (BOM, DWF, PDF, etc.)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#c00000;strokeColor=#000000;fontColor=#ffffff;" parent="1" vertex="1">
+          <mxGeometry x="730" y="525" width="120" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_out1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0;exitY=0.5;jettySize=auto;orthogonalLoop=1;" parent="1" source="step6" target="out01" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_out2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=1;exitY=0.5;jettySize=auto;orthogonalLoop=1;" parent="1" source="step6" target="out02" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="manifest01" value="manifest.json" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#c00000;strokeColor=#000000;fontColor=#ffffff;" parent="1" vertex="1">
+          <mxGeometry x="165" y="585" width="120" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="manifest02" value="manifest.json" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#c00000;strokeColor=#000000;fontColor=#ffffff;" parent="1" vertex="1">
+          <mxGeometry x="730" y="585" width="120" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_m1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0;exitY=0.5;jettySize=auto;orthogonalLoop=1;" parent="1" source="step7" target="manifest01" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_m2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=1;exitY=0.5;jettySize=auto;orthogonalLoop=1;" parent="1" source="step7" target="manifest02" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="summary" value="JSON Package Summary (variants, files, warnings)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#c00000;strokeColor=#000000;fontColor=#ffffff;" parent="1" vertex="1">
+          <mxGeometry x="660" y="650" width="200" height="30" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
